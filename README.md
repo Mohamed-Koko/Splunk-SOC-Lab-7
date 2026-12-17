@@ -16,10 +16,7 @@
 
 A hands-on enterprise threat hunting investigation using **Splunk BOTSv3** to pivot across endpoint, network, firewall, and cloud logs, filter baseline noise, identify multiple true-positive findings, and document IOCs and telemetry gaps.
 
-## Environment Orientation & Telemetry Overview
+---
 
-Enumerated available indexes, sourcetypes, and event volumes across **All time** before starting targeted hunting:
 
-```spl
-| tstats count where index=* by index, sourcetype | sort -count
 
