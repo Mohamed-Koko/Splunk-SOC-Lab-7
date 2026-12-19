@@ -7,7 +7,7 @@
 | :--- | :--- |
 | **Analyst** | Mohamed Koko |
 | **Date** | December 2026 |
-| **Role Focus** | Tier 1/2 SOC Analyst / Threat Hunter |
+| **Role Focus** | Tier 2 SOC Analyst / Threat Hunter |
 | **Tools** | Splunk Enterprise (Docker / WSL 2), SPL |
 | **Dataset** | Splunk Boss of the SOC v3 (`index=botsv3`) |
 
