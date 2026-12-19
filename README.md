@@ -2,7 +2,6 @@
 
 # Lab 07: Multi-Source Enterprise Threat Hunting & SOC Investigation (Splunk BOTSv3)
 
-> **Repository Description:** High-volume, multi-source SOC threat hunting and incident investigation using Splunk Enterprise and the BOTSv3 dataset.
 
 | Field | Details |
 | :--- | :--- |
@@ -14,7 +13,56 @@
 
 ## Overview
 
-A hands-on enterprise threat hunting investigation using **Splunk BOTSv3** to pivot across endpoint, network, firewall, and cloud logs, filter baseline noise, identify multiple true-positive findings, and document IOCs and telemetry gaps.
+A hands-on threat hunting investigation using **Splunk BOTSv3**. I pivoted across Windows Security, Sysmon, PowerShell, network (stream), firewall, endpoint protection, and O365 email logs to separate baseline noise from real activity.
+
+The hunt confirmed a multi-stage compromise of two workstations (**FYODOR-L** and **ABUNGST-L**) by PowerShell-based command and control (C2) to a single external server, **45.77.53.176**. It also found a backdoor local admin account (`svcvnc`), registry persistence, and a spoofed IT phishing email. Each finding is documented with IOCs, MITRE ATT&CK mapping, noise filtered, telemetry gaps, and recommended containment.
+
+## Findings Summary
+
+| # | Finding | Host | Confidence |
+|---|---|---|---|
+| 1 | Local admin account `svcvnc` created and elevated via command line | FYODOR-L | High |
+| 2 | PowerShell Empire-style C2 to 45.77.53.176 with registry persistence | FYODOR-L | Confirmed |
+| 3 | Spoofed IT phishing email from the C2 IP to 4 users | Mail | High (delivery only) |
+| 4 | Separate compromise via browser-spawned PowerShell, 1,070 C2 connections | ABUNGST-L | Confirmed (user level) |
+| 5 | Guest logon attempt against a disabled account (4625) | MKRAEUS-L | Low, noted |
+
+## Attack Timeline (2018-08-20)
+
+```mermaid
+flowchart LR
+    A["09:48 Spoofed IT email to 4 users"] --> C["10:01 FYODOR-L stager, C2 to 45.77.53.176"]
+    B["10:00 ABUNGST-L Edge spawns PowerShell, C2 begins"]
+    C --> D["10:07 and 10:11 Registry persistence"]
+    C --> E["10:08 svcvnc created and made admin"]
+    C --> F["10:45 to 10:47 Internal probe, archive modules"]
+    D --> G["11:32 Persistence relaunches"]
+    G --> H["11:59 Beaconing still active"]
+    B --> H
+```
+
+| Time | Host | Event |
+|---|---|---|
+| 09:48 | Mail | Email from `it@frothly.com` (sent from 45.77.53.176), subject "Quarentined email", delivered to fyodor, bstoll, bgist, ghoppy |
+| 10:00:54 | ABUNGST-L | `browser_broker.exe` spawns `powershell.exe -noP -sta -w 1 -enc` (stager) |
+| 10:01:04 | ABUNGST-L | First outbound C2 connection from `powershell.exe` as `AlBungstein` |
+| 10:01:44 | FYODOR-L | Obfuscated stager disables script block logging, bypasses AMSI, downloads payload from `https://45.77.53.176:443` |
+| 10:07:06 | FYODOR-L | Payload read from `HKCU:\Software\Microsoft\Windows\Update` and launched hidden |
+| 10:08:35 | FYODOR-L | `net localgroup administrators svcvnc /add` (events 4720, 4732, 4688) |
+| 10:11:00 | FYODOR-L | Second payload from `HKLM:\Software\Microsoft\Network` (`debug`), SYSTEM-level PowerShell |
+| 10:17:35 | FYODOR-L | `System.Windows.Forms` loaded |
+| 10:45:03 | FYODOR-L | Failed `wget http://192.168.9.30:8080` (internal probe) |
+| 10:47:41 | FYODOR-L | Archive modules loaded (possible data staging) |
+| 11:32:13 | FYODOR-L | Registry persistence relaunches |
+| 11:59 | Both | Beaconing to 45.77.53.176 still active |
+
+## Recommendations
+
+**Containment (via EDR and network teams)**
+1. Isolate FYODOR-L and ABUNGST-L, preserving evidence.
+2. Block 45.77.53.176 (all ports) at the firewall and `it@frothly.com` and the sending IP at the mail gateway.
+3. Disable `svcvnc` and remove it from local Administrators.
+4. Reset credentials and revoke sessions for FyodorMalteskesko and AlBungstein.
 
 ---
 
@@ -347,44 +395,6 @@ The infection came through the browser, not through the phishing email.
 
 ---
 
-## Findings Summary
-
-| # | Finding | Host | Confidence |
-|---|---|---|---|
-| 1 | Local admin account `svcvnc` created and elevated via command line | FYODOR-L | High |
-| 2 | PowerShell Empire-style C2 to 45.77.53.176 with registry persistence | FYODOR-L | Confirmed |
-| 3 | Spoofed IT phishing email from the C2 IP to 4 users | Mail | High (delivery only) |
-| 4 | Separate compromise via browser-spawned PowerShell, 1,070 C2 connections | ABUNGST-L | Confirmed (user level) |
-| 5 | Guest logon attempt against a disabled account (4625) | MKRAEUS-L | Low, noted |
-
-## Attack Timeline (2018-08-20)
-
-```mermaid
-flowchart LR
-    A["09:48 Spoofed IT email to 4 users"] --> C["10:01 FYODOR-L stager, C2 to 45.77.53.176"]
-    B["10:00 ABUNGST-L Edge spawns PowerShell, C2 begins"]
-    C --> D["10:07 and 10:11 Registry persistence"]
-    C --> E["10:08 svcvnc created and made admin"]
-    C --> F["10:45 to 10:47 Internal probe, archive modules"]
-    D --> G["11:32 Persistence relaunches"]
-    G --> H["11:59 Beaconing still active"]
-    B --> H
-```
-
-| Time | Host | Event |
-|---|---|---|
-| 09:48 | Mail | Email from `it@frothly.com` (sent from 45.77.53.176), subject "Quarentined email", delivered to fyodor, bstoll, bgist, ghoppy |
-| 10:00:54 | ABUNGST-L | `browser_broker.exe` spawns `powershell.exe -noP -sta -w 1 -enc` (stager) |
-| 10:01:04 | ABUNGST-L | First outbound C2 connection from `powershell.exe` as `AlBungstein` |
-| 10:01:44 | FYODOR-L | Obfuscated stager disables script block logging, bypasses AMSI, downloads payload from `https://45.77.53.176:443` |
-| 10:07:06 | FYODOR-L | Payload read from `HKCU:\Software\Microsoft\Windows\Update` and launched hidden |
-| 10:08:35 | FYODOR-L | `net localgroup administrators svcvnc /add` (events 4720, 4732, 4688) |
-| 10:11:00 | FYODOR-L | Second payload from `HKLM:\Software\Microsoft\Network` (`debug`), SYSTEM-level PowerShell |
-| 10:17:35 | FYODOR-L | `System.Windows.Forms` loaded |
-| 10:45:03 | FYODOR-L | Failed `wget http://192.168.9.30:8080` (internal probe) |
-| 10:47:41 | FYODOR-L | Archive modules loaded (possible data staging) |
-| 11:32:13 | FYODOR-L | Registry persistence relaunches |
-| 11:59 | Both | Beaconing to 45.77.53.176 still active |
 
 ## Indicators of Compromise
 
@@ -425,13 +435,6 @@ flowchart LR
 - Symantec events to `splunk.froth.ly` and `vpn.froth.ly`
 - Traffic to 192.168.9.30 (internal web server `hoth`) that began before the compromise
 
-## Recommendations
-
-**Containment (via EDR and network teams)**
-1. Isolate FYODOR-L and ABUNGST-L, preserving evidence.
-2. Block 45.77.53.176 (all ports) at the firewall and `it@frothly.com` and the sending IP at the mail gateway.
-3. Disable `svcvnc` and remove it from local Administrators.
-4. Reset credentials and revoke sessions for FyodorMalteskesko and AlBungstein.
 
 **Eradication and recovery**
 5. Remove the two registry persistence values.
